@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import csv
+import json
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 
 from ely_ops.ai_briefing import (
+    _build_verified_payload,
     _check_and_record_ai_quota,
     build_fallback_briefing,
     generate_ops_briefing,
@@ -23,6 +26,7 @@ from ely_ops.exporter import (
     export_briefing_json,
     export_sku_velocity,
 )
+from ely_ops.main import SAMPLE_DATE, latest_closed_store_date, parse_args, run_pipeline
 from ely_ops.models import OrderItem, OrderRecord, ProductRecord
 
 
@@ -237,6 +241,39 @@ def test_ai_free_tier_safety_walls(tmp_path: Path) -> None:
     assert ok3 is True
     assert ok4 is False
     assert reason4 is not None and "Cooldown" in reason4
+
+
+def test_late_runs_report_the_day_that_closed() -> None:
+    day = lambda text: latest_closed_store_date(datetime.fromisoformat(text), 21)  # noqa: E731
+    assert day("2026-12-30T21:23") == "2026-12-30"  # on time
+    assert day("2026-12-31T04:09") == "2026-12-30"  # seven hours late, after midnight
+    assert day("2026-12-31T20:59") == "2026-12-30"  # still open, so yesterday is the last full day
+    assert day("2027-01-01T01:23") == "2026-12-31"  # across the new year
+
+
+def test_customer_names_never_reach_the_ai() -> None:
+    report = build_daily_report(
+        target_date="2026-05-06",
+        orders_window=_sample_orders(),
+        products=_sample_products(),
+        store_name="Sample Store",
+    )
+    assert any("Walk-in Customer" in a.summary for a in report.anomalies)
+    prompt = json.dumps(_build_verified_payload(report))
+    for row in report.ledger_rows:
+        assert row.customer_name not in prompt
+
+
+def test_demo_runs_offline_and_finds_the_planted_mistake(tmp_path: Path, caplog) -> None:
+    with caplog.at_level("INFO"):
+        assert run_pipeline(parse_args(["--demo", "--output-dir", str(tmp_path)])) == 0
+    briefing = json.loads((tmp_path / f"briefing_{SAMPLE_DATE}.json").read_text("utf-8"))
+    assert briefing["summary_metrics"]["reconciliation_variance_php"] == -40.0
+    signals = {i["signal"] for i in briefing["briefing"]["restock_priorities"]}
+    assert {"BUY MORE", "NORMAL"} <= signals
+    # GitHub shows these logs to everyone, so they must not hold the day's sales.
+    total = briefing["summary_metrics"]["gross_revenue_php"]
+    assert f"{total:.2f}" not in caplog.text and f"{total:,.2f}" not in caplog.text
 
 
 def test_repo_contains_no_leaked_secrets() -> None:

@@ -32,20 +32,35 @@ logging.basicConfig(
 logger = logging.getLogger("ely_ops")
 
 
-def _default_store_date(tz_name: str) -> str:
-    return datetime.now(ZoneInfo(tz_name)).date().isoformat()
+SAMPLE_DIR = Path(__file__).resolve().parents[2] / "sample_data"
+SAMPLE_DATE = "2026-11-14"
+
+
+def latest_closed_store_date(now: datetime, closing_hour: int) -> str:
+    """The last day the store finished selling.
+
+    GitHub often starts scheduled jobs hours late, sometimes after midnight. Asking for
+    "today" then reports on a new, empty day. Before closing time the last finished day
+    is still yesterday, so a late run reports the right one.
+    """
+    return (now - timedelta(hours=closing_hour)).date().isoformat()
+
+
+def _default_store_date(settings: Settings) -> str:
+    now = datetime.now(ZoneInfo(settings.timezone))
+    return latest_closed_store_date(now, settings.closing_hour)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="ely-ops",
-        description="Read-only daily bookkeeping, anomaly audit, and AI restock pipeline for ely.pos.",
+        description="Turns a store's daily sales into one email: what to buy and what to check.",
     )
     parser.add_argument(
         "--date",
         dest="target_date",
         default=None,
-        help="Target store date (YYYY-MM-DD). Defaults to today in configured timezone.",
+        help="Target store date (YYYY-MM-DD). Defaults to the last day the store closed.",
     )
     parser.add_argument(
         "--source",
@@ -78,13 +93,31 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Skip Gemini API and use the deterministic rule-based briefing fallback.",
     )
-    return parser.parse_args(argv)
+    parser.add_argument(
+        "--demo",
+        action="store_true",
+        help="Run on the made-up sample week: no accounts, no AI and no email needed.",
+    )
+    parser.add_argument(
+        "--print-store-date",
+        action="store_true",
+        help="Print the store date a run would use now, then stop.",
+    )
+    args = parser.parse_args(argv)
+    if args.demo:
+        args.source = "csv"
+        args.csv_orders = str(SAMPLE_DIR / "orders.csv")
+        args.products_json = str(SAMPLE_DIR / "products.json")
+        args.target_date = args.target_date or SAMPLE_DATE
+        args.dry_run = True
+        args.no_ai = True
+    return args
 
 
 def run_pipeline(args: argparse.Namespace) -> int:
     started = time.perf_counter()
     settings = Settings.from_env()
-    target_date = args.target_date or _default_store_date(settings.timezone)
+    target_date = args.target_date or _default_store_date(settings)
     target_dt = date.fromisoformat(target_date)
     window_start = (target_dt - timedelta(days=7)).isoformat()
     output_dir = Path(args.output_dir) if args.output_dir else settings.output_dir
@@ -117,11 +150,8 @@ def run_pipeline(args: argparse.Namespace) -> int:
         )
         products = client.fetch_products(max_docs=settings.max_firestore_reads)
 
-    logger.info(
-        "Loaded %d orders across 8-day window and %d catalog products (read-only).",
-        len(orders_window),
-        len(products),
-    )
+    # These logs are public when the job runs on GitHub, so they never hold sales figures.
+    logger.info("Loaded the orders and products (read-only).")
 
     report = build_daily_report(
         target_date=target_date,
@@ -160,16 +190,14 @@ def run_pipeline(args: argparse.Namespace) -> int:
             briefing=briefing,
             attachments=[ledger_path, velocity_path],
         )
-        logger.info("Sent daily briefing email to %s", settings.report_recipient_email)
+        logger.info("Sent the daily email.")
 
     elapsed = time.perf_counter() - started
     logger.info(
-        "Completed in %.2fs | date=%s | orders=%d | revenue=PHP %.2f | anomalies=%d | engine=%s",
+        "Completed in %.2fs | date=%s | had_orders=%s | written_by=%s",
         elapsed,
         report.target_date,
-        report.order_count,
-        report.gross_revenue,
-        len(report.anomalies),
+        "yes" if report.order_count else "no",
         briefing.generated_by,
     )
     return 0
@@ -177,6 +205,9 @@ def run_pipeline(args: argparse.Namespace) -> int:
 
 def cli() -> None:
     args = parse_args()
+    if args.print_store_date:
+        print(_default_store_date(Settings.from_env()))
+        return
     sys.exit(run_pipeline(args))
 
 

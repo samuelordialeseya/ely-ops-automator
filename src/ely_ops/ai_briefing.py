@@ -75,8 +75,18 @@ def _build_verified_payload(report: DailyReport) -> dict:
         }
         for s in report.sku_velocities[:15]
     ]
+    # Customer names stay out of the prompt. The owner can look them up in the attached ledger.
+    names = {row.order_id: row.customer_name for row in report.ledger_rows}
     anomalies = [
-        {"severity": a.severity, "category": a.category, "summary": a.summary}
+        {
+            "severity": a.severity,
+            "category": a.category,
+            "summary": (
+                a.summary.replace(names[a.order_id], "one customer")
+                if names.get(a.order_id)
+                else a.summary
+            ),
+        }
         for a in report.anomalies[:8]
     ]
     return {
@@ -110,36 +120,31 @@ def build_fallback_briefing(report: DailyReport) -> OpsBriefing:
     """Deterministic rule-based briefing used when Gemini is disabled or unavailable."""
     if report.order_count == 0:
         return OpsBriefing(
-            headline=f"No POS transactions recorded for {report.target_date}.",
+            headline="No orders were saved for this day.",
             performance_summary=(
-                "Zero orders were logged in ely.pos on this date. Confirm whether the "
-                "store was closed or if offline tablet sync is still pending."
+                "The store may have been closed, or the tablet may not have connected "
+                "to the internet yet."
             ),
             restock_priorities=[],
             anomalies_to_review=[
-                "Verify iPad POS internet sync if the store operated today."
+                "If the store was open, connect the tablet to the internet so its orders save."
             ],
-            delivery_ops_note="No deliveries logged.",
+            delivery_ops_note="No deliveries.",
             generated_by="deterministic-fallback",
         )
 
     delta_phrase = ""
     if report.revenue_delta_pct is not None:
-        sign = "+" if report.revenue_delta_pct >= 0 else ""
-        delta_phrase = (
-            f" ({sign}{report.revenue_delta_pct}% vs. {report.trailing_7d_active_days}-day "
-            f"active average of ₱{report.trailing_7d_avg_revenue:,.2f})"
-        )
+        direction = "above" if report.revenue_delta_pct >= 0 else "below"
+        delta_phrase = f", {abs(report.revenue_delta_pct)}% {direction} a usual day"
 
     headline = (
-        f"Closed {report.target_date} at ₱{report.gross_revenue:,.2f} across "
-        f"{report.order_count} orders{delta_phrase}."
+        f"Sales were ₱{report.gross_revenue:,.2f} from {report.order_count} orders{delta_phrase}."
     )
     performance_summary = (
-        f"Average order value finished at ₱{report.average_order_value:,.2f} across "
-        f"{report.total_line_items} line items. Delivery accounted for "
-        f"{report.delivery_orders} orders (₱{report.delivery_revenue:,.2f}) and walk-in "
-        f"accounted for {report.walk_in_orders} orders (₱{report.walk_in_revenue:,.2f})."
+        f"The average order was ₱{report.average_order_value:,.2f}. Deliveries brought in "
+        f"₱{report.delivery_revenue:,.2f} from {report.delivery_orders} orders, and walk-ins "
+        f"₱{report.walk_in_revenue:,.2f} from {report.walk_in_orders}."
     )
 
     def _fmt_qty(val: object) -> str:
@@ -147,35 +152,24 @@ def build_fallback_briefing(report: DailyReport) -> OpsBriefing:
         return s or "0"
 
     restock: list[RestockPriority] = []
-    for sku in report.sku_velocities[:6]:
+    for sku in report.sku_velocities[:8]:
         lower_name = sku.sku_name.lower()
         is_perishable = any(k in lower_name for k in PERISHABLE_KEYWORDS)
         qty_str = _fmt_qty(sku.today_qty)
-        if sku.restock_signal in ("BUY MORE", "HIGH"):
-            if is_perishable:
-                action = (
-                    f"Sold {qty_str} {sku.unit} ({sku.velocity_ratio}x usual). "
-                    "Increase tomorrow's buy slightly, but keep buffers tight to avoid spoilage."
-                )
-            else:
-                action = (
-                    f"Sold {qty_str} {sku.unit} ({sku.velocity_ratio}x usual). "
-                    "Buy extra buffer for tomorrow's 4:00 AM market run."
-                )
-        elif sku.restock_signal in ("NEW ITEM", "NEW"):
-            action = (
-                f"Sold {qty_str} {sku.unit} today with no sales in past 7 days. "
-                "Buy small test batch."
+        times = f"{sku.velocity_ratio:.1f}" if sku.velocity_ratio is not None else ""
+        sold = f"Sold {qty_str} {sku.unit}"
+        if sku.restock_signal == "BUY MORE":
+            action = f"{sold}, {times} times the usual. " + (
+                "Buy a little more, but not too much. It spoils fast."
+                if is_perishable
+                else "Buy extra for tomorrow."
             )
-        elif sku.restock_signal in ("BUY LESS", "LOW"):
-            action = (
-                f"Slower sales today ({qty_str} {sku.unit}); buy conservatively."
-            )
+        elif sku.restock_signal == "NEW ITEM":
+            action = f"{sold}, with none sold in the past 7 days. Buy a small amount first."
+        elif sku.restock_signal == "BUY LESS":
+            action = f"{sold}, only {times} times the usual. Buy less."
         else:
-            action = (
-                f"Steady sales at {qty_str} {sku.unit} "
-                f"(₱{sku.today_revenue:,.2f}); buy regular daily amount."
-            )
+            action = f"{sold}, about the same as usual. Buy your regular amount."
 
         restock.append(
             RestockPriority(
@@ -186,17 +180,17 @@ def build_fallback_briefing(report: DailyReport) -> OpsBriefing:
             )
         )
 
-    anomaly_notes = [f"[{a.severity}] {a.summary}" for a in report.anomalies[:5]]
+    anomaly_notes = [f"{a.summary}." for a in report.anomalies[:5]]
     if not anomaly_notes:
-        anomaly_notes = ["All order totals reconciled cleanly with zero variance flags."]
+        anomaly_notes = ["Nothing to check. Every order adds up."]
 
     top_zones = ", ".join(
         f"{zone} ({cnt})" for zone, cnt in list(report.zone_breakdown.items())[:3]
     )
     delivery_note = (
-        f"Top order channels/zones: {top_zones}."
+        f"Most orders came from {top_zones}."
         if top_zones
-        else "No delivery zone concentration recorded."
+        else "No deliveries."
     )
 
     return OpsBriefing(

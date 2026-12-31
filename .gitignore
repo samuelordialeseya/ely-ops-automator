@@ -9,7 +9,9 @@ credentials*.json
 # Runtime outputs & previews
 output/
 *.csv
+!sample_data/orders.csv
 *.html
+!docs/slides/slides.html
 
 # Python artifacts
 .venv/

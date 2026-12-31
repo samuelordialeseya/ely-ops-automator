@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<!-- The three pictures used in the README and the portfolio. All data is from sample_data/.
+     email.png is a screenshot of the demo's email preview. Each section is 1600 x 1200. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #ddd; font-family: "Plus Jakarta Sans", "Segoe UI", sans-serif; color: #222; }
+  section { width: 1600px; height: 1200px; padding: 104px 112px; background: #F8F8F8; position: relative; overflow: hidden; }
+  h1 { font-size: 88px; line-height: 1.08; font-weight: 500; letter-spacing: -0.035em; text-wrap: balance; }
+  .sub { margin-top: 26px; font-size: 36px; line-height: 1.42; color: #636363; max-width: 1200px; }
+  .card { background: #fff; border: 1px solid #E3E3E3; border-radius: 32px; box-shadow: 0 24px 60px -30px rgba(34,34,34,.18); }
+
+  .steps { position: absolute; left: 112px; right: 112px; bottom: 104px; padding: 14px 56px; }
+  .step { display: grid; grid-template-columns: 210px 1fr; align-items: baseline; padding: 34px 0; border-top: 1px solid #E9E9E9; }
+  .step:first-child { border: 0; }
+  .step b { font-size: 34px; font-weight: 500; color: #636363; }
+  .step span { font-size: 42px; font-weight: 500; letter-spacing: -0.015em; }
+
+  .mail { position: absolute; left: 112px; right: 112px; top: 392px; height: 900px; overflow: hidden; border-radius: 32px 32px 0 0; }
+  .mail img { width: 1500px; margin: -522px 0 0 -62px; display: block; }
+
+  .sum { position: absolute; left: 112px; right: 112px; bottom: 104px; padding: 28px 60px 44px; }
+  .line { display: flex; justify-content: space-between; padding: 26px 0; font-size: 38px; border-bottom: 1px solid #E9E9E9; font-variant-numeric: tabular-nums; }
+  .line em { font-style: normal; color: #636363; }
+  .line.total { font-weight: 600; font-size: 46px; border: 0; padding: 34px 0 8px; }
+  .line.pos { border: 0; padding: 8px 0; font-size: 46px; font-weight: 600; color: #9A3412; }
+</style>
+</head>
+<body>
+<section id="how">
+  <h1>Tonight’s sales become tomorrow’s buying list.</h1>
+  <p class="sub">A small program does the closing work after the store shuts.</p>
+  <div class="card steps">
+    <div class="step"><b>Read</b><span>Gets the day’s orders. It can’t change them.</span></div>
+    <div class="step"><b>Check</b><span>Adds up every order again, to the centavo.</span></div>
+    <div class="step"><b>Compare</b><span>Looks at what sold more or less than usual.</span></div>
+    <div class="step"><b>Email</b><span>Sends the owner what to buy and what to check.</span></div>
+  </div>
+</section>
+<section id="email">
+  <h1>The email says what to buy.</h1>
+  <p class="sub">Plain words, because the owner reads it before the 4 AM market.</p>
+  <div class="card mail"><img src="email.png" alt=""></div>
+</section>
+<section id="check">
+  <h1>It finds the order that doesn’t add up.</h1>
+  <p class="sub">One order from the sample store, added up again from its items.</p>
+  <div class="card sum" id="sum"></div>
+</section>
+<script>
+  // Order demo-1114-05 in sample_data/orders.csv
+  const items = [["Itlog (large)", "1 tray", 270.0], ["Kamatis", "1.443 kg", 122.66], ["Repolyo", "0.391 kg", 31.28]];
+  const peso = n => "₱" + n.toFixed(2);
+  document.getElementById("sum").innerHTML =
+    items.map(([name, qty, amount]) => `<div class="line"><span>${name} <em>${qty}</em></span><span>${peso(amount)}</span></div>`).join("") +
+    `<div class="line total"><span>The items add up to</span><span>${peso(items.reduce((s, i) => s + i[2], 0))}</span></div>` +
+    `<div class="line pos"><span>The POS says</span><span>₱463.94</span></div>`;
+</script>
+</body>
+</html>

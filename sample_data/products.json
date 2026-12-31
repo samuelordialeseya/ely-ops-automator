@@ -1,0 +1,65 @@
+[
+  {
+    "id": "p1",
+    "name": "Lacatan",
+    "unit": "kg",
+    "category": "Fruits",
+    "price": 155
+  },
+  {
+    "id": "p2",
+    "name": "Mangga hinog",
+    "unit": "kg",
+    "category": "Fruits",
+    "price": 150
+  },
+  {
+    "id": "p3",
+    "name": "Papaya",
+    "unit": "kg",
+    "category": "Fruits",
+    "price": 70
+  },
+  {
+    "id": "p4",
+    "name": "Kamatis",
+    "unit": "kg",
+    "category": "Vegetables",
+    "price": 85
+  },
+  {
+    "id": "p5",
+    "name": "Sibuyas (pula)",
+    "unit": "kg",
+    "category": "Vegetables",
+    "price": 120
+  },
+  {
+    "id": "p6",
+    "name": "Kang Kong",
+    "unit": "tali",
+    "category": "Vegetables",
+    "price": 25
+  },
+  {
+    "id": "p7",
+    "name": "Patatas",
+    "unit": "kg",
+    "category": "Vegetables",
+    "price": 110
+  },
+  {
+    "id": "p8",
+    "name": "Repolyo",
+    "unit": "kg",
+    "category": "Vegetables",
+    "price": 80
+  },
+  {
+    "id": "p9",
+    "name": "Itlog (large)",
+    "unit": "tray",
+    "category": "Food",
+    "price": 270
+  }
+]

@@ -22,6 +22,7 @@ class Settings:
     report_recipient_email: str | None
     store_name: str
     timezone: str
+    closing_hour: int
     output_dir: Path
     max_firestore_reads: int
     max_ai_calls_per_day: int
@@ -47,6 +48,7 @@ class Settings:
             report_recipient_email=_opt("REPORT_RECIPIENT_EMAIL"),
             store_name=os.getenv("STORE_NAME", "Ely's Fresh Fruits & Veggies (ely.pos)").strip(),
             timezone=os.getenv("TIMEZONE", "Asia/Manila").strip() or "Asia/Manila",
+            closing_hour=max(0, min(int(os.getenv("CLOSING_HOUR", "21")), 23)),
             output_dir=Path(os.getenv("OUTPUT_DIR", "output").strip() or "output"),
             max_firestore_reads=max(1, min(int(os.getenv("MAX_FIRESTORE_READS", "500")), 1500)),
             max_ai_calls_per_day=max(1, min(int(os.getenv("MAX_AI_CALLS_PER_DAY", "10")), 50)),

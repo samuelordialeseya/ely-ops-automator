@@ -1,17 +1,19 @@
-name: Daily POS Ops Briefing
+name: Nightly store email
 
 on:
   schedule:
-    # 13:00 UTC = 21:00 (9:00 PM) Asia/Manila (PHT)
-    - cron: "0 13 * * *"
+    # GitHub often starts scheduled jobs hours late, so there are four chances a night
+    # (9:23 PM, 11:23 PM, 1:23 AM and 3:23 AM in Manila). The first to run sends the email
+    # and the others stop early.
+    - cron: "23 13,15,17,19 * * *"
   workflow_dispatch:
     inputs:
       target_date:
-        description: "Optional store date override (YYYY-MM-DD, defaults to today PHT)"
+        description: "Store date (YYYY-MM-DD). Leave empty for the last day the store closed."
         required: false
         default: ""
       dry_run:
-        description: "Generate CSV/HTML artifacts without sending SMTP email"
+        description: "Build the report without sending the email"
         required: false
         type: boolean
         default: false
@@ -19,33 +21,53 @@ on:
 permissions:
   contents: read
 
-# Prevent overlapping workflow runs from stacking up or burning runner minutes
 concurrency:
   group: ely-ops-daily-briefing
   cancel-in-progress: false
 
+env:
+  TIMEZONE: "Asia/Manila"
+  CLOSING_HOUR: "21"
+
 jobs:
-  run-daily-briefing:
+  send:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Set up Python 3.13
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
 
-      - name: Install dependencies
+      - run: pip install -e .
+
+      - name: Pick the store date
+        id: store
+        env:
+          INPUT_TARGET_DATE: ${{ inputs.target_date }}
         run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev]"
+          DAY="${INPUT_TARGET_DATE:-$(python -m ely_ops.main --print-store-date)}"
+          if ! [[ "$DAY" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+            echo "The date must look like 2026-11-14."
+            exit 1
+          fi
+          echo "date=$DAY" >> "$GITHUB_OUTPUT"
 
-      - name: Run unit tests
-        run: pytest -v
+      - name: Check whether this day was already sent
+        id: sent
+        if: github.event_name == 'schedule'
+        uses: actions/cache/restore@v6
+        with:
+          path: .sent
+          key: sent-${{ steps.store.outputs.date }}
+          lookup-only: true
 
-      - name: Run ely-ops-automator (read-only Firestore)
+      - name: Build the report and send the email
+        id: send
+        if: steps.sent.outputs.cache-hit != 'true'
         env:
           FIREBASE_SERVICE_ACCOUNT_B64: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_B64 }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -53,31 +75,22 @@ jobs:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
           REPORT_RECIPIENT_EMAIL: ${{ secrets.REPORT_RECIPIENT_EMAIL }}
-          TIMEZONE: "Asia/Manila"
-          OUTPUT_DIR: "output"
           MAX_FIRESTORE_READS: "500"
           MAX_AI_CALLS_PER_DAY: "5"
           MAX_AI_OUTPUT_TOKENS: "2048"
-          INPUT_TARGET_DATE: ${{ inputs.target_date }}
+          STORE_DATE: ${{ steps.store.outputs.date }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          ARGS=(--source firestore)
-          if [ -n "$INPUT_TARGET_DATE" ]; then
-            if ! [[ "$INPUT_TARGET_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
-              echo "Invalid target_date format. Expected YYYY-MM-DD."
-              exit 1
-            fi
-            ARGS+=(--date "$INPUT_TARGET_DATE")
-          fi
-          if [ "$INPUT_DRY_RUN" = "true" ]; then
-            ARGS+=(--dry-run)
-          fi
+          ARGS=(--source firestore --date "$STORE_DATE")
+          if [ "$INPUT_DRY_RUN" = "true" ]; then ARGS+=(--dry-run); fi
           python -m ely_ops.main "${ARGS[@]}"
+          mkdir -p .sent && echo "$STORE_DATE" > .sent/date
 
-      - name: Upload daily bookkeeper & velocity artifacts
-        if: always()
-        uses: actions/upload-artifact@v4
+      # The report itself is never uploaded: this repository is public, and files attached
+      # to a run can be downloaded by anyone. The ledger goes to the owner by email only.
+      - name: Remember that this day was sent
+        if: github.event_name == 'schedule' && steps.send.outcome == 'success'
+        uses: actions/cache/save@v6
         with:
-          name: ely-ops-report-${{ github.run_number }}
-          path: output/
-          retention-days: 90
+          path: .sent
+          key: sent-${{ steps.store.outputs.date }}

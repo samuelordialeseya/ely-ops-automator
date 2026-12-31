@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ely-ops-automator"
-version = "1.0.0"
-description = "Scheduled daily bookkeeping reconciliation, anomaly auditing, and AI wholesale restock briefing pipeline for ely.pos."
+version = "1.1.0"
+description = "Turns a produce store's daily sales into one email: what to buy tomorrow and which orders to check."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

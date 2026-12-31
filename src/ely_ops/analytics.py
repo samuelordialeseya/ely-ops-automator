@@ -194,7 +194,10 @@ def build_daily_report(
                     severity="HIGH",
                     category="MATH_DRIFT",
                     order_id=order.id,
-                    summary=f"Order total variance of ₱{variance:+.2f} for {order.customer_name}",
+                    summary=(
+                        f"{order.customer_name}: the items add up to ₱{computed:,.2f}, "
+                        f"but the POS says ₱{recorded:,.2f}"
+                    ),
                     detail=(
                         f"Recomputed line items = ₱{computed:.2f}, "
                         f"recorded POS total = ₱{recorded:.2f}."
@@ -212,7 +215,7 @@ def build_daily_report(
                     category="BULK_ORDER_SPIKE",
                     order_id=order.id,
                     summary=(
-                        f"High-value order ₱{computed:,.2f} from {order.customer_name} "
+                        f"{order.customer_name}: a large order of ₱{computed:,.2f} "
                         f"({zone})"
                     ),
                     detail=(
@@ -254,7 +257,7 @@ def build_daily_report(
                             severity="LOW",
                             category="CATALOG_MISMATCH",
                             order_id=order.id,
-                            summary=f"Sold SKU '{item.name}' not found in active catalog",
+                            summary=f"{item.name} was sold but is not in the product list",
                             detail=(
                                 f"Sold at ₱{item.price:.2f}/{item.unit}; verify spelling or "
                                 "archived product name in ely.pos."
@@ -272,8 +275,8 @@ def build_daily_report(
                             category="CATALOG_MISMATCH",
                             order_id=order.id,
                             summary=(
-                                f"Price delta on '{cat_product.name}': sold at "
-                                f"₱{item.price:.2f} vs catalog ₱{cat_product.price:.2f}"
+                                f"{cat_product.name} was sold at ₱{item.price:.2f}, but the "
+                                f"product list says ₱{cat_product.price:.2f}"
                             ),
                             detail=(
                                 "Wholesale price may have shifted between order date "
@@ -307,8 +310,8 @@ def build_daily_report(
                 category="FLOAT_PRECISION_NOISE",
                 order_id=None,
                 summary=(
-                    f"Cleaned floating-point precision noise on {float_noise_count} of "
-                    f"{len(today_orders)} orders"
+                    f"{float_noise_count} of {len(today_orders)} order totals had stray "
+                    "decimals and were rounded to the centavo"
                 ),
                 detail=(
                     "Raw POS totals contained >2 decimal places (IEEE-754 artifacts); "
@@ -324,8 +327,7 @@ def build_daily_report(
                 category="UNCLOSED_PENDING",
                 order_id=None,
                 summary=(
-                    f"{pending_order_count} of {len(today_orders)} orders remain marked "
-                    "'Pending' at end of day"
+                    f"{pending_order_count} of {len(today_orders)} orders are still marked Pending"
                 ),
                 detail=(
                     "Confirm rider dispatch/payment collection and mark settled tickets "
