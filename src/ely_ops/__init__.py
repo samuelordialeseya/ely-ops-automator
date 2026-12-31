@@ -1,3 +1,3 @@
-"""ely-ops-automator: Daily retail ops, bookkeeping, and AI restock pipeline for ely.pos."""
+"""ely-ops-automator: Daily retail sales email for ELY.pos."""
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
